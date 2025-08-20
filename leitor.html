@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leitor de Código de Barras</title>
+    <!-- Tailwind CSS para um design limpo e responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Biblioteca QuaggaJS para leitura de código de barras -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+    <style>
+        /* Estilos para a sobreposição do vídeo e do canvas de desenho */
+        #interactive {
+            position: relative;
+            width: 100%;
+            max-width: 640px; /* Largura máxima para o leitor */
+            margin: 0 auto;
+            overflow: hidden;
+            border-radius: 0.5rem;
+        }
+        #interactive video, #interactive canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        /* Garante que o canvas de desenho fique sobre o vídeo */
+        #interactive canvas {
+            z-index: 10;
+        }
+        /* Estilo para a linha de mira */
+        .laser {
+            position: absolute;
+            top: 50%;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background-color: red;
+            box-shadow: 0 0 10px red;
+            z-index: 20;
+            animation: scanning 1.5s infinite;
+        }
+        @keyframes scanning {
+            0% { transform: translateY(-20px); opacity: 0.5; }
+            50% { transform: translateY(20px); opacity: 1; }
+            100% { transform: translateY(-20px); opacity: 0.5; }
+        }
+        /* Spinner de carregamento */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 4px solid #3498db;
+            width: 40px;
+            height: 40px;
+            animation: spin 2s linear infinite;
+            margin: 0 auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen font-sans p-4">
+
+    <div class="w-full max-w-2xl bg-gray-800 rounded-lg shadow-xl p-6 text-center">
+        <h1 class="text-3xl font-bold mb-2 text-cyan-400">Verificador de Preços</h1>
+        <p class="text-gray-400 mb-6">Aponte a câmera ou digite o código de barras para consultar.</p>
+
+        <div id="interactive" class="viewport aspect-video bg-gray-700 rounded-lg mb-4">
+             <div class="laser"></div>
+        </div>
+
+        <button id="startButton" class="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300 text-lg mb-4">
+            Iniciar Leitor
+        </button>
+
+        <!-- Seção para entrada manual -->
+        <div class="flex flex-col sm:flex-row gap-2 my-4">
+            <input type="text" id="manualBarcode" placeholder="Digite o código de barras aqui" class="flex-grow bg-gray-700 text-white p-3 rounded-lg border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+            <button id="manualSearchButton" class="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-3 px-6 rounded-lg transition duration-300">
+                Buscar Código
+            </button>
+        </div>
+
+        <div class="mt-6">
+            <h2 class="text-xl font-semibold mb-2">Resultado da Verificação:</h2>
+            <div id="result" class="bg-gray-700 p-4 rounded-lg text-yellow-300 text-lg break-words min-h-[150px] flex flex-col items-center justify-center">
+                Aguardando leitura...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // !!! IMPORTANTE !!!
+        // COLE A URL DO SEU APP SCRIPT AQUI
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxkejCmymraTWMz8_855m02wF7Z--EH6BDBOm1HChYm1EBsHuYBGGz29TC7ExrIksPxZw/exec";
+
+        const startButton = document.getElementById('startButton');
+        const resultDiv = document.getElementById('result');
+        const interactiveDiv = document.getElementById('interactive');
+        const manualInput = document.getElementById('manualBarcode');
+        const manualSearchButton = document.getElementById('manualSearchButton');
+        let isScanning = false;
+
+        function startScanner() {
+            Quagga.init({
+                inputStream: {
+                    name: "Live",
+                    type: "LiveStream",
+                    target: interactiveDiv,
+                    constraints: { width: 640, height: 480, facingMode: "environment" },
+                },
+                decoder: {
+                    readers: ["ean_reader", "code_128_reader", "upc_reader"],
+                },
+            }, function(err) {
+                if (err) {
+                    console.error(err);
+                    resultDiv.innerHTML = `<p class="text-red-400">Erro ao iniciar: ${err.message}</p>`;
+                    if(err.name === "NotAllowedError") {
+                         resultDiv.innerHTML = '<p class="text-red-400">Você precisa permitir o acesso à câmera.</p>';
+                    }
+                    return;
+                }
+                Quagga.start();
+                isScanning = true;
+                startButton.textContent = 'Parar Leitor';
+                resultDiv.innerHTML = 'Aguardando leitura...';
+            });
+        }
+
+        function stopScanner() {
+            if (isScanning) {
+                Quagga.stop();
+                isScanning = false;
+                startButton.textContent = 'Iniciar Leitor';
+                interactiveDiv.innerHTML = '<div class="laser"></div>';
+            }
+        }
+        
+        startButton.addEventListener('click', () => {
+            if (isScanning) {
+                stopScanner();
+            } else {
+                startScanner();
+            }
+        });
+
+        // Evento para o botão de busca manual
+        manualSearchButton.addEventListener('click', () => {
+            const code = manualInput.value.trim();
+            if (code) {
+                verifyBarcode(code);
+            } else {
+                resultDiv.innerHTML = '<p class="text-red-400">Por favor, insira um código de barras.</p>';
+            }
+        });
+
+        // Função para verificar o código na planilha
+        function verifyBarcode(code) {
+            resultDiv.innerHTML = '<div class="loader"></div><p class="mt-2 text-sm">Verificando na planilha...</p>';
+            
+            // Validação simples do formato do código
+            if (code.length !== 13 || !/^\d+$/.test(code)) {
+                resultDiv.innerHTML = `<p class="text-red-400">Formato de código inválido. Insira 13 dígitos numéricos.</p>`;
+                return;
+            }
+
+            // Extrai o valor diretamente do código de barras lido
+            const valueString = code.substring(5, 12);
+            const valueFromBarcode = (parseInt(valueString) / 100).toFixed(2);
+
+            const lookupUrl = `${SCRIPT_URL}?barcode=${encodeURIComponent(code)}`;
+
+            fetch(lookupUrl)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'found') {
+                        // Formata o valor por KG para o padrão brasileiro, se for um número
+                        const pricePerKg = !isNaN(data.value) ? Number(data.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : data.value;
+
+                        resultDiv.innerHTML = `
+                            <p class="text-white text-2xl mb-3">${data.product}</p>
+                            <div class="w-full grid grid-cols-2 gap-4 text-center">
+                                <div>
+                                    <p class="text-gray-400 text-sm font-semibold">VALOR (ETIQUETA)</p>
+                                    <p class="text-yellow-300 text-2xl font-bold">R$ ${valueFromBarcode.replace('.', ',')}</p>
+                                </div>
+                                <div>
+                                    <p class="text-gray-400 text-sm font-semibold">PREÇO / KG</p>
+                                    <p class="text-cyan-400 text-2xl font-bold">${pricePerKg}</p>
+                                </div>
+                            </div>
+                            <p class="text-gray-500 text-xs font-mono mt-4">Categoria: ${data.category || 'N/A'}</p>
+                        `;
+                    } else if (data.status === 'not_found') {
+                        resultDiv.innerHTML = `
+                            <p class="text-red-400 text-2xl">Produto Não Cadastrado</p>
+                            <p class="text-gray-400 text-sm font-mono mt-1">Código: ${code}</p>
+                        `;
+                    } else {
+                        throw new Error(data.message || 'Resposta inválida do script.');
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro na verificação:', error);
+                    resultDiv.innerHTML = `<p class="text-red-400">Erro ao consultar: ${error.message}</p>`;
+                });
+        }
+
+        Quagga.onDetected(function(result) {
+            const code = result.codeResult.code;
+            
+            const audio = new Audio('data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU'+Array(1e3).join('123'));
+            audio.play();
+
+            stopScanner();
+            verifyBarcode(code);
+        });
+        
+        Quagga.onProcessed(function(result) {
+            const drawingCtx = Quagga.canvas.ctx.overlay;
+            const drawingCanvas = Quagga.canvas.dom.overlay;
+            if (result) {
+                if (result.boxes) {
+                    drawingCtx.clearRect(0, 0, parseInt(drawingCanvas.getAttribute("width")), parseInt(drawingCanvas.getAttribute("height")));
+                    result.boxes.filter(box => box !== result.box).forEach(box => {
+                        Quagga.ImageDebug.drawPath(box, {x: 0, y: 1}, drawingCtx, {color: "green", lineWidth: 2});
+                    });
+                }
+                if (result.box) {
+                    Quagga.ImageDebug.drawPath(result.box, {x: 0, y: 1}, drawingCtx, {color: "#00F", lineWidth: 2});
+                }
+                if (result.codeResult && result.codeResult.code) {
+                    Quagga.ImageDebug.drawPath(result.line, {x: 'x', y: 'y'}, drawingCtx, {color: 'red', lineWidth: 3});
+                }
+            }
+        });
+    </script>
+</body>
+</html>
