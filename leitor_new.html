@@ -1,0 +1,789 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leitor de Código de Barras</title>
+    <!-- Tailwind CSS para um design limpo e responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Biblioteca QuaggaJS para leitura de código de barras -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+    <!-- Biblioteca html2canvas para capturar a tela -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- Google Fonts: Alegreya -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Alegreya', serif;
+        }
+        #interactive { position: relative; width: 100%; max-width: 640px; margin: 0 auto; overflow: hidden; border-radius: 0.5rem; transition: box-shadow 0.3s; }
+        #interactive video, #interactive canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        #interactive canvas { z-index: 10; }
+        .laser { position: absolute; top: 50%; left: 0; width: 100%; height: 2px; background-color: red; box-shadow: 0 0 10px red; z-index: 20; animation: scanning 1.5s infinite; }
+        @keyframes scanning { 0% { transform: translateY(-20px); } 50% { transform: translateY(20px); } 100% { transform: translateY(-20px); } }
+        .loader { border: 4px solid #f3f3f3; border-radius: 50%; border-top: 4px solid #3498db; width: 40px; height: 40px; animation: spin 2s linear infinite; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- Página Principal de Venda -->
+    <div id="vendaPage" class="w-full max-w-2xl">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 text-center">
+            <img src="https://tabuastacas2.pages.dev/logo_tacas.png" alt="Logótipo Tábuas & Taças" class="mx-auto h-24 mb-4" onerror="this.onerror=null;this.src='https://placehold.co/200x100/e2e8f0/333?text=Log%C3%B3tipo';">
+            <div class="flex justify-between items-center mb-2">
+                <div class="flex gap-2">
+                    <button id="openOrdersButton" class="bg-gray-700 hover:bg-gray-600 text-white font-bold p-2 px-3 rounded-lg transition duration-300 flex items-center gap-2" title="Ver Pedidos em Aberto">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+                        <span class="hidden sm:inline">Pedidos</span>
+                    </button>
+                    <button id="openPromocoesButton" class="bg-gray-700 hover:bg-gray-600 text-white font-bold p-2 px-3 rounded-lg transition duration-300 flex items-center gap-2" title="Criar Promoções">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                        <span class="hidden sm:inline">Promoções</span>
+                    </button>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-bold text-cyan-400">Verificador e Venda</h1>
+                <button id="showQrButton" class="bg-gray-700 hover:bg-gray-600 text-white font-bold p-2 rounded-full transition duration-300" title="Exibir QR Code de Pagamento">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><line x1="14" y1="14" x2="14" y2="21"></line><line x1="21" y1="14" x2="21" y2="21"></line><line x1="14" y1="17" x2="18" y2="17"></line></svg>
+                </button>
+            </div>
+            <p class="text-gray-400 mb-6">Leia os códigos de barras para adicionar produtos à venda.</p>
+            <div id="interactive" class="viewport aspect-video bg-gray-700 rounded-lg mb-4">
+                 <div class="laser"></div>
+            </div>
+            <button id="startButton" class="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300 text-lg mb-4">
+                Iniciar Leitor
+            </button>
+            <div class="flex flex-col sm:flex-row gap-2 my-4">
+                <input type="text" id="manualBarcode" placeholder="Ou digite o código de barras" class="flex-grow bg-gray-700 text-white p-3 rounded-lg border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <button id="manualSearchButton" class="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-3 px-6 rounded-lg transition duration-300">
+                    Buscar
+                </button>
+            </div>
+            <div class="mt-6">
+                <h2 class="text-xl font-semibold mb-2">Itens da Venda</h2>
+                <div id="saleItemsGrid" class="bg-gray-900 p-2 rounded-lg min-h-[100px] max-h-48 overflow-y-auto text-left"></div>
+                <div id="totalSection" class="text-right mt-2 text-2xl font-bold text-yellow-300">Total: R$ 0,00</div>
+            </div>
+            <div id="saleSection" class="mt-6 border-t border-gray-700 pt-6 hidden">
+                <h2 class="text-xl font-semibold mb-4">Finalizar Venda</h2>
+                <input type="text" id="customerName" placeholder="Nome do Cliente" class="w-full bg-gray-700 text-white p-3 rounded-lg border border-gray-600 mb-4 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <button id="sellButton" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-lg transition duration-300 text-lg">Efetuar Venda</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Página de Pedidos em Aberto -->
+    <div id="pedidosPage" class="w-full max-w-4xl hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 text-center">
+            <div class="flex justify-between items-center mb-4">
+                <h1 class="text-3xl font-bold text-cyan-400">Pedidos em Aberto</h1>
+                <button id="voltarButton" class="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Voltar</button>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2 my-4">
+                <input type="text" id="customerFilter" placeholder="Filtrar por nome do cliente..." class="flex-grow bg-gray-700 text-white p-3 rounded-lg border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <button id="shareClientOrdersButton" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300">Partilhar</button>
+                <button id="updatePaidOrdersButton" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300">Atualizar Pagos</button>
+            </div>
+            <div id="ordersGrid" class="max-h-96 overflow-y-auto text-left"></div>
+            <div id="ordersTotalSection" class="text-right mt-2 text-xl font-bold text-yellow-300"></div>
+        </div>
+    </div>
+    
+    <!-- Página de Promoções -->
+    <div id="promocoesPage" class="w-full max-w-2xl hidden">
+        <div class="bg-gray-800 rounded-lg shadow-xl p-6 text-center">
+            <div class="flex justify-between items-center mb-4">
+                <h1 class="text-3xl font-bold text-cyan-400">Criar Promoção</h1>
+                <button id="voltarPromocoesButton" class="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Voltar</button>
+            </div>
+            
+            <select id="productSelector" class="w-full bg-gray-700 text-white p-3 rounded-lg border border-gray-600 mb-4">
+                <option value="">A carregar produtos...</option>
+            </select>
+
+            <div class="flex justify-center items-center gap-4 my-4">
+                <div>
+                    <label for="bgColorPicker" class="text-sm font-medium text-gray-400">Cor de Fundo</label>
+                    <input type="color" id="bgColorPicker" value="#080808" class="w-12 h-10 p-1 bg-gray-700 border border-gray-600 rounded-lg cursor-pointer">
+                </div>
+                <div>
+                    <label for="fontColorPicker" class="text-sm font-medium text-gray-400">Cor da Fonte</label>
+                    <input type="color" id="fontColorPicker" value="#19942E" class="w-12 h-10 p-1 bg-gray-700 border border-gray-600 rounded-lg cursor-pointer">
+                </div>
+                <div>
+                    <label for="imgBgColorPicker" class="text-sm font-medium text-gray-400">Fundo da Imagem</label>
+                    <input type="color" id="imgBgColorPicker" value="#403C45" class="w-12 h-10 p-1 bg-gray-700 border border-gray-600 rounded-lg cursor-pointer">
+                </div>
+                <button id="resetColorsButton" class="self-end bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300">Padrão</button>
+            </div>
+
+            <!-- Área de visualização da promoção -->
+            <div id="promotionPreview" class="bg-white text-gray-800 p-4 rounded-lg min-h-[400px] flex flex-col justify-center items-center">
+                <p class="text-gray-500">Selecione um produto para ver a pré-visualização.</p>
+            </div>
+
+            <button id="sharePromotionButton" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-lg transition duration-300 mt-4 hidden">
+                Partilhar Imagem da Promoção
+            </button>
+        </div>
+    </div>
+
+
+    <!-- Modal QR Code -->
+    <div id="qrModal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 hidden z-50">
+        <div id="modalContent" class="bg-white rounded-lg text-center p-6 max-w-sm w-full">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">Pagamento via PIX</h3>
+            <p id="modalTotal" class="text-3xl font-bold text-gray-900 mb-4">Total: R$ 0,00</p>
+            <img src="https://tabuastacas2.pages.dev/QR_PICPAY.jpg" alt="QR Code PicPay" class="mx-auto w-64 h-64" onerror="this.onerror=null;this.src='https://placehold.co/256x256/e2e8f0/333?text=QR+Code';">
+            <p class="text-gray-600 mt-4">Escaneie o código QR com a sua aplicação de pagamentos.</p>
+            <div class="mt-6 grid grid-cols-2 gap-2">
+                <button id="shareQrButton" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-lg transition duration-300">Partilhar</button>
+                <button id="closeModalButton" class="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-6 rounded-lg transition duration-300">Fechar</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Elemento para partilha -->
+    <div id="shareableContent" class="fixed -top-[9999px] left-0 bg-white p-4 w-[350px] text-gray-800">
+        <img src="https://tabuastacas2.pages.dev/logo_tacas.png" alt="Logótipo" class="mx-auto h-16 mb-2" crossorigin="anonymous">
+        <h3 class="text-lg font-bold mb-1 text-center">Resumo do Pedido</h3>
+        <p id="shareableDateTime" class="text-center text-[10px] text-gray-500 mb-2"></p>
+        <div id="shareableItems" class="text-left text-xs border-y border-gray-300 py-2 my-2"></div>
+        <p id="shareableTotal" class="text-right text-xl font-bold my-2"></p>
+        <img src="https://tabuastacas2.pages.dev/QR_PICPAY.jpg" alt="QR Code" class="mx-auto w-40 h-40 mt-2" crossorigin="anonymous">
+        <p class="text-center font-semibold mt-2 text-sm">Chave PIX (E-mail):</p>
+        <p class="text-center text-xs font-mono">gastaocotrim@yahoo.com.br</p>
+    </div>
+
+
+    <script>
+        window.onload = () => {
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyYjTBb9maUTvBB__6VPTdmKuAgx5PRjWUKwVtBAbprXg0UOniTiR9v458qqkeswNGvbw/exec";
+
+            // --- Seletores de Elementos ---
+            const pages = {
+                venda: document.getElementById('vendaPage'),
+                pedidos: document.getElementById('pedidosPage'),
+                promocoes: document.getElementById('promocoesPage')
+            };
+            const startButton = document.getElementById('startButton');
+            const interactiveDiv = document.getElementById('interactive');
+            const manualInput = document.getElementById('manualBarcode');
+            const manualSearchButton = document.getElementById('manualSearchButton');
+            const saleSection = document.getElementById('saleSection');
+            const customerNameInput = document.getElementById('customerName');
+            const sellButton = document.getElementById('sellButton');
+            const saleItemsGrid = document.getElementById('saleItemsGrid');
+            const totalSection = document.getElementById('totalSection');
+            const openOrdersButton = document.getElementById('openOrdersButton');
+            const ordersGrid = document.getElementById('ordersGrid');
+            const voltarButton = document.getElementById('voltarButton');
+            const customerFilter = document.getElementById('customerFilter');
+            const shareClientOrdersButton = document.getElementById('shareClientOrdersButton');
+            const ordersTotalSection = document.getElementById('ordersTotalSection');
+            const updatePaidOrdersButton = document.getElementById('updatePaidOrdersButton');
+            const qrModal = document.getElementById('qrModal');
+            const closeModalButton = document.getElementById('closeModalButton');
+            const showQrButton = document.getElementById('showQrButton');
+            const modalTotal = document.getElementById('modalTotal');
+            const shareQrButton = document.getElementById('shareQrButton');
+            const openPromocoesButton = document.getElementById('openPromocoesButton');
+            const voltarPromocoesButton = document.getElementById('voltarPromocoesButton');
+            const productSelector = document.getElementById('productSelector');
+            const promotionPreview = document.getElementById('promotionPreview');
+            const sharePromotionButton = document.getElementById('sharePromotionButton');
+            const bgColorPicker = document.getElementById('bgColorPicker');
+            const fontColorPicker = document.getElementById('fontColorPicker');
+            const imgBgColorPicker = document.getElementById('imgBgColorPicker');
+            const resetColorsButton = document.getElementById('resetColorsButton');
+            
+            let isScanning = false;
+            let isScanPaused = false;
+            let saleItems = [];
+            let openOrdersData = [];
+            let productsListData = [];
+            let isSaleCompleted = false;
+
+            // --- Lógica de Navegação ---
+            function showPage(pageName) {
+                Object.values(pages).forEach(page => page.classList.add('hidden'));
+                pages[pageName].classList.remove('hidden');
+            }
+
+            openOrdersButton.addEventListener('click', () => {
+                showPage('pedidos');
+                fetchOpenOrders();
+            });
+            openPromocoesButton.addEventListener('click', () => {
+                showPage('promocoes');
+                fetchProductsList();
+            });
+            voltarButton.addEventListener('click', () => showPage('venda'));
+            voltarPromocoesButton.addEventListener('click', () => showPage('venda'));
+
+
+            function startScanner() {
+                Quagga.init({
+                    inputStream: { name: "Live", type: "LiveStream", target: interactiveDiv, constraints: { width: 640, height: 480, facingMode: "environment" } },
+                    decoder: { readers: ["ean_reader", "code_128_reader", "upc_reader"] },
+                }, (err) => {
+                    if (err) { console.error(err); return; }
+                    Quagga.start();
+                    isScanning = true;
+                    startButton.textContent = 'Parar Leitor';
+                });
+            }
+
+            function stopScanner() {
+                if (isScanning) {
+                    Quagga.stop();
+                    isScanning = false;
+                    startButton.textContent = 'Iniciar Leitor';
+                    interactiveDiv.innerHTML = '<div class="laser"></div>';
+                }
+            }
+            
+            function resetUI() {
+                saleItems = [];
+                renderSaleGrid();
+                saleSection.classList.add('hidden');
+                manualInput.value = '';
+                customerNameInput.value = '';
+            }
+
+            startButton.addEventListener('click', () => isScanning ? stopScanner() : startScanner());
+            manualSearchButton.addEventListener('click', () => {
+                const code = manualInput.value.trim();
+                if (code) verifyBarcode(code);
+                else alert('Por favor, insira um código de barras.');
+            });
+
+            function verifyBarcode(code) {
+                manualInput.value = "Verificando...";
+                manualInput.disabled = true;
+
+                if (code.length !== 13 || !/^\d+$/.test(code)) {
+                    alert('Formato de código inválido.');
+                    manualInput.value = "";
+                    manualInput.disabled = false;
+                    return;
+                }
+
+                const lookupUrl = `${SCRIPT_URL}?barcode=${encodeURIComponent(code)}`;
+
+                fetch(lookupUrl, { cache: 'no-cache' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.status === 'error' || data.status === 'not_found') {
+                            throw new Error(data.message);
+                        }
+                        
+                        let productData;
+                        if (data.unidade.toUpperCase() === 'KG') {
+                            const valueFromBarcode = (parseInt(code.substring(5, 12)) / 100).toFixed(2);
+                            const weightFromBarcode = (parseFloat(valueFromBarcode) / parseFloat(data.value)).toFixed(3);
+                            productData = {
+                                product: data.product, valor: valueFromBarcode, peso: weightFromBarcode,
+                                unidade: data.unidade, custo: data.custo, categoria: data.category, valor_produto: data.value 
+                            };
+                        } else {
+                            const quantityFromBarcode = parseInt(code.substring(5, 12));
+                            const totalValue = (quantityFromBarcode * parseFloat(data.value)).toFixed(2);
+                            productData = {
+                                product: data.product, valor: totalValue, quantidade: quantityFromBarcode,
+                                unidade: data.unidade, custo: data.custo, categoria: data.category, valor_produto: data.value
+                            };
+                        }
+                        
+                        saleItems.push(productData);
+                        renderSaleGrid();
+
+                    })
+                    .catch(error => {
+                        console.error('Erro na verificação:', error);
+                        alert(`Erro ao consultar o produto: ${error.message}`);
+                    })
+                    .finally(() => {
+                        manualInput.value = "";
+                        manualInput.disabled = false;
+                    });
+            }
+
+            function renderSaleGrid() {
+                saleItemsGrid.innerHTML = '';
+                let total = 0;
+
+                if (saleItems.length === 0) {
+                    saleItemsGrid.innerHTML = '<p class="text-gray-500 text-center p-4">Nenhum item adicionado.</p>';
+                    saleSection.classList.add('hidden');
+                } else {
+                    saleItems.forEach((item, index) => {
+                        const itemValue = parseFloat(item.valor);
+                        total += itemValue;
+                        const itemHtml = `
+                            <div class="flex items-center justify-between bg-gray-800 p-2 rounded mb-1">
+                                <div class="flex-grow text-sm">
+                                    <p class="font-bold">${item.product}</p>
+                                    <p class="text-xs text-gray-400">${item.peso ? item.peso + ' Kg' : item.quantidade + ' UN'}</p>
+                                </div>
+                                <div class="font-semibold text-yellow-400 mr-4">
+                                    R$ ${itemValue.toFixed(2).replace('.', ',')}
+                                </div>
+                                <button data-index="${index}" class="remove-item-btn bg-red-600 hover:bg-red-700 text-white font-bold p-2 rounded-full">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                </button>
+                            </div>
+                        `;
+                        saleItemsGrid.innerHTML += itemHtml;
+                    });
+                    saleSection.classList.remove('hidden');
+                }
+
+                totalSection.textContent = `Total: ${total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+
+                document.querySelectorAll('.remove-item-btn').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const indexToRemove = e.currentTarget.getAttribute('data-index');
+                        saleItems.splice(indexToRemove, 1);
+                        renderSaleGrid();
+                    });
+                });
+            }
+
+            sellButton.addEventListener('click', () => {
+                const customerName = customerNameInput.value.trim();
+                if (!customerName) {
+                    alert('Por favor, insira o nome do cliente.');
+                    return;
+                }
+                if (saleItems.length === 0) {
+                    alert('Nenhum produto na lista para vender.');
+                    return;
+                }
+
+                sellButton.disabled = true;
+                sellButton.textContent = 'Registrando...';
+
+                const payload = {
+                    cliente: customerName,
+                    items: saleItems
+                };
+                
+                const totalValue = saleItems.reduce((acc, item) => acc + parseFloat(item.valor), 0);
+                
+                const payloadString = JSON.stringify(payload);
+                const saleUrl = `${SCRIPT_URL}?action=recordSale&data=${encodeURIComponent(payloadString)}`;
+
+                fetch(saleUrl)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        modalTotal.textContent = `Total: ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+                        isSaleCompleted = true;
+                        qrModal.classList.remove('hidden');
+                    } else {
+                        throw new Error(data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Erro ao registrar venda:', error);
+                    alert(`Ocorreu um erro ao registrar a venda: ${error.message}`);
+                })
+                .finally(() => {
+                    sellButton.disabled = false;
+                    sellButton.textContent = 'Efetuar Venda';
+                });
+            });
+
+            // --- Lógica da Página de Pedidos ---
+            function fetchOpenOrders() {
+                ordersGrid.innerHTML = '<div class="loader"></div>';
+
+                fetch(`${SCRIPT_URL}?action=getOpenOrders`, { cache: 'no-cache' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.status === 'error') {
+                            throw new Error(data.message);
+                        }
+                        openOrdersData = data.orders;
+                        renderOrdersGrid(openOrdersData);
+                    })
+                    .catch(err => {
+                        ordersGrid.innerHTML = `<p class="text-red-400">Erro ao buscar pedidos: ${err.message}</p>`;
+                    });
+            }
+
+            function renderOrdersGrid(orders) {
+                ordersGrid.innerHTML = '';
+                if (orders.length === 0) {
+                    ordersGrid.innerHTML = '<p class="text-center text-gray-400">Nenhum pedido encontrado.</p>';
+                    ordersTotalSection.textContent = '';
+                    return;
+                }
+                
+                const tableHeader = `
+                    <div class="grid grid-cols-6 gap-2 text-xs font-bold text-gray-400 border-b border-gray-700 pb-2 mb-2">
+                        <div>Pago</div>
+                        <div>ID</div>
+                        <div>Cliente</div>
+                        <div>Produto</div>
+                        <div class="text-right">Qtd/Peso</div>
+                        <div class="text-right">Valor</div>
+                    </div>
+                `;
+                ordersGrid.innerHTML = tableHeader;
+
+                let filteredTotal = 0;
+                orders.forEach(order => {
+                    filteredTotal += parseFloat(order.valor);
+                    const orderValue = !isNaN(order.valor) ? Number(order.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : order.valor;
+                    const orderRow = `
+                        <div class="grid grid-cols-6 gap-2 text-sm py-2 items-center border-b border-gray-700 last:border-b-0">
+                            <div><input type="checkbox" data-id="${order.id}" class="mark-paid-cb bg-gray-900 rounded"></div>
+                            <div>${order.id}</div>
+                            <div class="truncate">${order.cliente}</div>
+                            <div class="truncate">${order.produto}</div>
+                            <div class="text-right">${order.metrica} ${order.unidade || ''}</div>
+                            <div class="text-right">${orderValue}</div>
+                        </div>
+                    `;
+                    ordersGrid.innerHTML += orderRow;
+                });
+                
+                ordersTotalSection.textContent = `Total Visível: ${filteredTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+            }
+
+            customerFilter.addEventListener('input', (e) => {
+                const filterText = e.target.value.toLowerCase();
+                const filteredOrders = openOrdersData.filter(order => order.cliente.toLowerCase().includes(filterText));
+                renderOrdersGrid(filteredOrders);
+            });
+
+            updatePaidOrdersButton.addEventListener('click', () => {
+                const checkedBoxes = document.querySelectorAll('.mark-paid-cb:checked');
+                if (checkedBoxes.length === 0) {
+                    alert('Selecione pelo menos um pedido para marcar como pago.');
+                    return;
+                }
+
+                const orderIdsToUpdate = Array.from(checkedBoxes).map(cb => cb.dataset.id);
+
+                updatePaidOrdersButton.disabled = true;
+                updatePaidOrdersButton.textContent = 'Atualizando...';
+
+                const payload = { orderIds: orderIdsToUpdate };
+                const updateUrl = `${SCRIPT_URL}?action=markMultipleAsPaid&data=${encodeURIComponent(JSON.stringify(payload))}`;
+
+                fetch(updateUrl)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        alert(data.message);
+                        fetchOpenOrders(); // Atualiza a lista
+                    } else {
+                        throw new Error(data.message);
+                    }
+                })
+                .catch(err => {
+                    alert(`Erro ao atualizar pedidos: ${err.message}`);
+                })
+                .finally(() => {
+                    updatePaidOrdersButton.disabled = false;
+                    updatePaidOrdersButton.textContent = 'Atualizar Pagos';
+                });
+            });
+
+            // --- Lógica da Página de Promoções ---
+            const countryCodeMap = {
+                'Argentina': 'AR', 'Brasil': 'BR', 'Chile': 'CL', 'Espanha': 'ES',
+                'França': 'FR', 'Itália': 'IT', 'Portugal': 'PT', 'Uruguai': 'UY'
+            };
+
+            function fetchProductsList() {
+                if (productsListData.length > 0) return;
+
+                fetch(`${SCRIPT_URL}?action=getProductsList`, { cache: 'no-cache' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.status === 'error') throw new Error(data.message);
+                        productsListData = data.products;
+                        productSelector.innerHTML = '<option value="">Selecione um produto</option>';
+                        productsListData.forEach(product => {
+                            const option = document.createElement('option');
+                            option.value = product.code;
+                            option.textContent = product.name;
+                            productSelector.appendChild(option);
+                        });
+                    })
+                    .catch(err => {
+                        productSelector.innerHTML = `<option value="">${err.message}</option>`;
+                    });
+            }
+            
+            function applyPromotionColors() {
+                const bgColor = bgColorPicker.value;
+                const fontColor = fontColorPicker.value;
+                const imgBgColor = imgBgColorPicker.value;
+                promotionPreview.style.backgroundColor = bgColor;
+                
+                promotionPreview.querySelectorAll('h3, p, div').forEach(el => {
+                    el.style.color = fontColor;
+                });
+
+                const imgContainer = promotionPreview.querySelector('#promoImgContainer');
+                if (imgContainer) {
+                    imgContainer.style.backgroundColor = imgBgColor;
+                }
+            }
+            
+            function saveColors() {
+                localStorage.setItem('promoBgColor', bgColorPicker.value);
+                localStorage.setItem('promoFontColor', fontColorPicker.value);
+                localStorage.setItem('promoImgBgColor', imgBgColorPicker.value);
+            }
+
+            function loadColors() {
+                bgColorPicker.value = localStorage.getItem('promoBgColor') || '#080808';
+                fontColorPicker.value = localStorage.getItem('promoFontColor') || '#19942E';
+                imgBgColorPicker.value = localStorage.getItem('promoImgBgColor') || '#403C45';
+                applyPromotionColors();
+            }
+
+            bgColorPicker.addEventListener('input', () => { applyPromotionColors(); saveColors(); });
+            fontColorPicker.addEventListener('input', () => { applyPromotionColors(); saveColors(); });
+            imgBgColorPicker.addEventListener('input', () => { applyPromotionColors(); saveColors(); });
+            
+            resetColorsButton.addEventListener('click', () => {
+                localStorage.removeItem('promoBgColor');
+                localStorage.removeItem('promoFontColor');
+                localStorage.removeItem('promoImgBgColor');
+                loadColors();
+                if (productSelector.value) {
+                    productSelector.dispatchEvent(new Event('change'));
+                }
+            });
+            
+            loadColors();
+
+
+            productSelector.addEventListener('change', (e) => {
+                const selectedCode = e.target.value;
+                if (!selectedCode) {
+                    promotionPreview.innerHTML = '<p class="text-gray-500">Selecione um produto para ver a pré-visualização.</p>';
+                    sharePromotionButton.classList.add('hidden');
+                    return;
+                }
+
+                const product = productsListData.find(p => String(p.code) === String(selectedCode));
+                if (product) {
+                    const priceFormatted = !isNaN(product.price) ? Number(product.price).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : product.price;
+                    const countryCode = countryCodeMap[product.pais] || product.pais;
+
+                    promotionPreview.innerHTML = `
+                        <img src="https://tabuastacas2.pages.dev/logo_tacas.png" alt="Logótipo" class="mx-auto h-20 mb-4 border-2 border-gray-300 rounded-lg p-1" crossorigin="anonymous">
+                        <h3 class="text-2xl font-bold mb-2">${product.name}</h3>
+                        <div id="promoImgContainer" class="bg-gray-200 w-full aspect-square my-4 flex items-center justify-center rounded-lg relative">
+                            <img src="https://tabuastacas2.pages.dev/vinhos_imagens/${product.code}.png" alt="${product.name}" class="max-w-full max-h-full" onerror="this.src='https://placehold.co/300x300/e2e8f0/333?text=Sem+Imagem'">
+                            ${countryCode ? `<img src="https://tabuastacas2.pages.dev/vinhos_imagens/${countryCode}.png" alt="Bandeira de ${product.pais}" class="absolute top-2 right-2 w-10 h-10 object-contain" crossorigin="anonymous">` : ''}
+                        </div>
+                        <p class="text-3xl font-bold text-green-600">${priceFormatted} / ${product.unidade || 'UN'}</p>
+                        <div class="mt-4 text-sm">
+                            <p class="font-semibold">Telefone: (21)998888729</p>
+                            <p class="font-semibold">Instagram: @tabuas_e_tacas</p>
+                        </div>
+                    `;
+                    applyPromotionColors();
+                    sharePromotionButton.classList.remove('hidden');
+                }
+            });
+
+            sharePromotionButton.addEventListener('click', () => {
+                html2canvas(promotionPreview, { useCORS: true }).then(canvas => {
+                    canvas.toBlob(blob => {
+                        if (navigator.canShare) {
+                            const file = new File([blob], 'promocao.png', { type: 'image/png' });
+                            navigator.share({
+                                title: 'Promoção Imperdível!',
+                                files: [file]
+                            }).catch(err => console.error("Erro ao partilhar:", err));
+                        } else {
+                            const link = document.createElement('a');
+                            link.href = URL.createObjectURL(blob);
+                            link.download = 'promocao.png';
+                            link.click();
+                        }
+                    }, 'image/png');
+                });
+            });
+            
+            // --- Lógica dos Modais ---
+            showQrButton.addEventListener('click', () => {
+                const totalValue = saleItems.reduce((acc, item) => acc + parseFloat(item.valor), 0);
+                if (totalValue > 0) {
+                    modalTotal.textContent = `Total: ${totalValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+                } else {
+                    modalTotal.textContent = 'Pagamento via PIX';
+                }
+                isSaleCompleted = false;
+                qrModal.classList.remove('hidden');
+            });
+
+            closeModalButton.addEventListener('click', () => {
+                qrModal.classList.add('hidden');
+                if (isSaleCompleted) {
+                    resetUI();
+                    isSaleCompleted = false;
+                }
+            });
+            
+            qrModal.addEventListener('click', (event) => {
+                if (event.target === qrModal) {
+                    closeModalButton.click();
+                }
+            });
+
+            shareQrButton.addEventListener('click', () => {
+                const shareableContent = document.getElementById('shareableContent');
+                const shareableItemsContainer = document.getElementById('shareableItems');
+                const shareableTotalEl = document.getElementById('shareableTotal');
+                const shareableDateTimeEl = document.getElementById('shareableDateTime');
+
+                shareableItemsContainer.innerHTML = '';
+                let total = 0;
+                saleItems.forEach(item => {
+                    const itemValue = parseFloat(item.valor);
+                    total += itemValue;
+                    const metricText = item.peso ? `${item.peso} Kg` : `${item.quantidade} UN`;
+                    const itemHtml = `
+                        <div class="flex justify-between items-center py-1 border-b border-gray-200 last:border-b-0">
+                            <span>${item.product} (${metricText})</span>
+                            <span class="font-bold">R$ ${itemValue.toFixed(2).replace('.', ',')}</span>
+                        </div>
+                    `;
+                    shareableItemsContainer.innerHTML += itemHtml;
+                });
+                
+                const totalFormatted = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                shareableTotalEl.textContent = `Total: ${totalFormatted}`;
+
+                const now = new Date();
+                shareableDateTimeEl.textContent = now.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                
+                const shareText = `Total a pagar: ${totalFormatted}\n\nChave PIX para copiar e colar:\ngastaocotrim@yahoo.com.br`;
+
+                const textArea = document.createElement("textarea");
+                textArea.value = shareText;
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                alert('Texto do PIX copiado para a área de transferência!');
+
+
+                html2canvas(shareableContent, { useCORS: true }).then(canvas => {
+                    canvas.toBlob(blob => {
+                        if (navigator.canShare) {
+                            const file = new File([blob], 'resumo-pedido.png', { type: 'image/png' });
+                            navigator.share({
+                                title: 'Resumo do Pedido',
+                                files: [file]
+                            }).catch(err => console.error("Erro ao partilhar:", err));
+                        } else {
+                            const link = document.createElement('a');
+                            link.href = URL.createObjectURL(blob);
+                            link.download = 'resumo-pedido.png';
+                            link.click();
+                        }
+                    }, 'image/png');
+                });
+            });
+            
+            shareClientOrdersButton.addEventListener('click', () => {
+                const filterText = customerFilter.value.toLowerCase();
+                const filteredOrders = openOrdersData.filter(order => order.cliente.toLowerCase().includes(filterText));
+
+                if (filteredOrders.length === 0) {
+                    alert('Nenhum pedido para partilhar com o filtro atual.');
+                    return;
+                }
+
+                const shareableContent = document.getElementById('shareableContent');
+                const shareableItemsContainer = document.getElementById('shareableItems');
+                const shareableTotalEl = document.getElementById('shareableTotal');
+                const shareableDateTimeEl = document.getElementById('shareableDateTime');
+
+                shareableItemsContainer.innerHTML = '';
+                let total = 0;
+                filteredOrders.forEach(item => {
+                    const itemValue = parseFloat(item.valor);
+                    total += itemValue;
+                    const metricText = `${item.metrica} ${item.unidade || ''}`;
+                    const itemHtml = `
+                        <div class="flex justify-between items-center py-1 border-b border-gray-200 last:border-b-0">
+                            <span>${item.produto} (${metricText})</span>
+                            <span class="font-bold">${Number(item.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
+                        </div>
+                    `;
+                    shareableItemsContainer.innerHTML += itemHtml;
+                });
+                
+                const totalFormatted = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                shareableTotalEl.textContent = `Total: ${totalFormatted}`;
+
+                const now = new Date();
+                shareableDateTimeEl.textContent = now.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+                
+                const shareText = `Total a pagar: ${totalFormatted}\n\nChave PIX para copiar e colar:\ngastaocotrim@yahoo.com.br`;
+
+                const textArea = document.createElement("textarea");
+                textArea.value = shareText;
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+                alert('Texto do PIX copiado para a área de transferência!');
+
+
+                html2canvas(shareableContent, { useCORS: true }).then(canvas => {
+                    canvas.toBlob(blob => {
+                        if (navigator.canShare) {
+                            const file = new File([blob], 'resumo-pedido.png', { type: 'image/png' });
+                            navigator.share({
+                                title: 'Resumo do Pedido',
+                                files: [file]
+                            }).catch(err => console.error("Erro ao partilhar:", err));
+                        } else {
+                            const link = document.createElement('a');
+                            link.href = URL.createObjectURL(blob);
+                            link.download = 'resumo-pedido.png';
+                            link.click();
+                        }
+                    }, 'image/png');
+                });
+            });
+
+            Quagga.onDetected((result) => {
+                if (isScanPaused) return;
+                isScanPaused = true;
+
+                const code = result.codeResult.code;
+                const audio = new Audio('data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YU'+Array(1e3).join('123'));
+                audio.play();
+                
+                interactiveDiv.style.boxShadow = '0 0 20px 5px #4ade80';
+
+                verifyBarcode(code);
+
+                setTimeout(() => {
+                    isScanPaused = false;
+                    interactiveDiv.style.boxShadow = 'none';
+                }, 3000);
+            });
+        };
+    </script>
+</body>
+</html>
